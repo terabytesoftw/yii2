@@ -2495,28 +2495,37 @@ class BaseHtml
      */
     public static function escapeJsRegularExpression($regexp)
     {
-        // JavaScript expects exactly four hex digits after `\u`, while PCRE takes at most two without braces
-        // and any amount within them. Code points above the BMP have to use the `\u{...}` form, which in turn
-        // requires the `u` modifier, kept below among the supported ones.
-        $pattern = preg_replace_callback(
-            '/\\\\x(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{1,2}))/',
-            function ($matches) {
+        $deliminator = substr($regexp, 0, 1);
+        // for bracket style delimiters the pattern is closed by the matching bracket, not by the opening one
+        $closingDeliminator = strtr($deliminator, '({[<', ')}]>');
+        $pos = strrpos($regexp, $closingDeliminator, 1);
+        $flag = substr($regexp, $pos + 1);
+        $unicode = strpos($flag, 'u') !== false;
+        // Each escape sequence is matched as a whole, so an escaped backslash never escapes the character after it,
+        // and `/`, which ends the JavaScript literal, is escaped exactly once whatever the PCRE delimiter is.
+        $pattern = '/' . preg_replace_callback(
+            '/\\\\(?:x\{([0-9a-fA-F]+)\}|x([0-9a-fA-F]{1,2})|(.))|\//s',
+            function ($matches) use ($deliminator, $closingDeliminator, $unicode) {
+                if ($matches[0] === '/') {
+                    return '\\/';
+                }
+                if (isset($matches[3])) {
+                    // PCRE needs the delimiter escaped, while JavaScript with the `u` flag rejects the escape of a
+                    // character without special meaning. `\-` is kept, as it prevents a range within a class.
+                    $isSpecial = strpos('^$.*+?()[]{}|/-', $matches[3]) !== false;
+                    $isDeliminator = $matches[3] === $deliminator || $matches[3] === $closingDeliminator;
+
+                    return $unicode && $isDeliminator && !$isSpecial ? $matches[3] : $matches[0];
+                }
+                // JavaScript expects exactly four hex digits after `\u`, while PCRE takes at most two without braces
+                // and any amount within them. Code points above the BMP have to use the `\u{...}` form, which in turn
+                // requires the `u` modifier, kept below among the supported ones.
                 $code = hexdec($matches[1] !== '' ? $matches[1] : $matches[2]);
 
                 return $code > 0xFFFF ? sprintf('\u{%X}', $code) : sprintf('\u%04X', $code);
             },
-            $regexp
-        );
-        $deliminator = substr($pattern, 0, 1);
-        // for bracket style delimiters the pattern is closed by the matching bracket, not by the opening one
-        $closingDeliminator = strtr($deliminator, '({[<', ')}]>');
-        $pos = strrpos($pattern, $closingDeliminator, 1);
-        $flag = substr($pattern, $pos + 1);
-        if ($deliminator !== '/') {
-            $pattern = '/' . str_replace('/', '\\/', substr($pattern, 1, $pos - 1)) . '/';
-        } else {
-            $pattern = substr($pattern, 0, $pos + 1);
-        }
+            substr($regexp, 1, $pos - 1)
+        ) . '/';
         if (!empty($flag)) {
             $pattern .= preg_replace('/[^igmu]/', '', $flag);
         }

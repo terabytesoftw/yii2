@@ -2595,6 +2595,35 @@ EOD;
             ['/\u0041abc/', '/\x41abc/'],
             // code points above the BMP can only be expressed with the `\u{...}` form
             ['/[\u{1F600}-\u{1F64F}]/u', '/[\x{1F600}-\x{1F64F}]/u'],
+            // an escaped backslash is a literal one: the `x` after it does not start a hex escape, a later one does
+            ['/^\\\\x41$/', '/^\\\\x41$/'],
+            ['/^\\\\x41\\\\\u0042$/', '/^\\\\x41\\\\\x42$/'],
+        ];
+    }
+
+    /**
+     * PCRE requires the delimiter to be escaped inside the pattern, JavaScript only requires `/` to be escaped, and
+     * with the `u` flag it rejects an escaped character that has no special meaning.
+     *
+     * @dataProvider dataEscapeJsRegularExpressionEscapedDelimiters
+     */
+    public function testEscapeJsRegularExpressionEscapedDelimiters(string $expected, string $regexp): void
+    {
+        $this->assertSame(
+            $expected,
+            Html::escapeJsRegularExpression($regexp),
+            'Delimiter escapes must form a valid, equivalent JavaScript literal.'
+        );
+    }
+
+    public static function dataEscapeJsRegularExpressionEscapedDelimiters(): array
+    {
+        return [
+            ['/^https?:\/\//', '#^https?:\/\/#'],
+            ['/^a\/b$/', '{^a\/b$}'],
+            ['/^[\/\/]+$/u', '#^[/\/]+$#u'],
+            ['/^a~b$/u', '~^a\~b$~u'],
+            ['/^a>b$/u', '<^a\>b$>u'],
         ];
     }
 
